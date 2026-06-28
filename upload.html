@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Upload Daily Revenue Data</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+  :root {
+    --navy: #0A4D68; --teal: #088395; --light-blue: #D9EEF2; --gray: #5F5E5A;
+    --green: #3B6D11; --red: #C62828; --orange: #854F0B;
+  }
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; margin: 0; background: #F4F6F8; color: #1A1A1A; }
+  .container { max-width: 760px; margin: 0 auto; padding: 24px 20px; }
+  .header { background: linear-gradient(120deg, var(--navy), var(--teal)); border-radius: 12px; padding: 20px 24px; margin-bottom: 20px; }
+  .header p.title { color: white; font-size: 22px; font-weight: 700; margin: 0 0 4px; }
+  .header p.sub { color: var(--light-blue); font-size: 13px; margin: 0; }
+  .card { background: white; border-radius: 12px; padding: 24px; margin-bottom: 16px; box-shadow: 0 1px 3px rgba(0,0,0,0.06); }
+  .card h2 { font-size: 14px; font-weight: 600; color: var(--navy); margin: 0 0 14px; }
+  .drop-zone { border: 2px dashed #B0BEC5; border-radius: 10px; padding: 36px 20px; text-align: center; color: var(--gray); background: #FAFBFC; cursor: pointer; transition: border-color 0.2s, background 0.2s; }
+  .drop-zone.dragover { border-color: var(--navy); background: var(--light-blue); }
+  .drop-zone input { display: none; }
+  .summary-row { display: flex; gap: 10px; margin-bottom: 16px; flex-wrap: wrap; }
+  .summary-box { border-radius: 8px; padding: 10px 14px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; padding: 8px 10px; color: var(--gray); font-weight: 600; background: #F8F9FA; }
+  th.r, td.r { text-align: right; }
+  th.c, td.c { text-align: center; }
+  td { padding: 8px 10px; border-bottom: 1px solid #EEEDE8; }
+  .table-scroll { overflow-x: auto; }
+  .send-btn { background: var(--navy); color: white; border: none; border-radius: 8px; padding: 13px 24px; font-size: 14px; font-weight: 600; margin-top: 16px; cursor: pointer; width: 100%; min-height: 46px; }
+  .send-btn:disabled { background: #B0BEC5; cursor: not-allowed; }
+  .branch-select { width: 100%; padding: 10px 12px; border: 1px solid #D0D5DD; border-radius: 6px; font-size: 14px; margin-bottom: 4px; }
+  .popup { border-radius: 0 8px 8px 0; padding: 14px 16px; margin-bottom: 14px; display: none; }
+  .popup.show { display: block; }
+  .popup p.title { margin: 0; font-weight: 600; font-size: 13px; }
+  .popup p.body { margin: 6px 0 0; font-size: 12px; }
+  .popup-actions { margin-top: 10px; display: flex; gap: 8px; }
+  .popup-actions button { border-radius: 6px; padding: 7px 14px; font-size: 12px; cursor: pointer; min-height: 36px; }
+  .btn-primary { background: var(--navy); color: white; border: none; }
+  .btn-secondary { background: white; color: var(--gray); border: 1px solid #D0D5DD; }
+  .small-note { font-size: 11px; color: var(--gray); margin: 8px 0 0; }
+  @media (max-width: 600px) {
+    .container { padding: 16px 12px; }
+    table { font-size: 11px; }
+    th, td { padding: 7px 6px; }
+    .summary-box { flex: 1 1 45%; }
+  }
+</style>
+</head>
+<body>
+
+<div class="container">
+
+  <div class="header">
+    <p class="title">Upload Daily Revenue Data</p>
+    <p class="sub">Drop in any export — branches and dates are detected automatically.</p>
+  </div>
+
+  <div class="card">
+    <h2>1. Upload Excel File</h2>
+    <div class="drop-zone" id="drop-zone">
+      <p style="font-size:13px; margin:0;">📄 Drag your export here, or click to browse</p>
+      <p style="font-size:11px; margin:8px 0 0; color:#888780;">Works with single-day, weekly, or full multi-month files — select or drag multiple files at once if needed</p>
+      <input type="file" id="file-input" accept=".xlsx,.xls" multiple />
+    </div>
+  </div>
+
+  <div id="review-card" class="card" style="display:none;">
+    <h2>2. Review What Was Found</h2>
+    <div class="summary-row">
+      <div class="summary-box" style="background:#E1F5EE;">
+        <p style="font-size:11px; color:#085041; margin:0;">Branches Detected</p>
+        <p style="font-size:18px; font-weight:700; color:#085041; margin:2px 0 0;" id="summary-branches">0</p>
+      </div>
+      <div class="summary-box" style="background:#FAECE7;">
+        <p style="font-size:11px; color:#712B13; margin:0;">Rows Processed</p>
+        <p style="font-size:18px; font-weight:700; color:#712B13; margin:2px 0 0;" id="summary-rows">0</p>
+      </div>
+      <div class="summary-box" id="summary-files-box" style="background:#E6F1FB; display:none;">
+        <p style="font-size:11px; color:#0C447C; margin:0;">Files Combined</p>
+        <p style="font-size:18px; font-weight:700; color:#0C447C; margin:2px 0 0;" id="summary-files">0</p>
+      </div>
+    </div>
+
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>Branch</th>
+            <th>Date Range Found</th>
+            <th class="r">Days</th>
+            <th class="r">Total Revenue</th>
+            <th class="c">Status</th>
+          </tr>
+        </thead>
+        <tbody id="review-tbody"></tbody>
+      </table>
+    </div>
+
+    <div id="range-warning" class="small-note" style="display:none; background:#FFF8E8; color:var(--orange); padding:8px 12px; border-radius:6px;"></div>
+
+    <button class="send-btn" id="send-btn">Send All to Dashboard</button>
+  </div>
+
+  <div id="popup-overwrite" class="popup" style="background:#FFF3E0; border-left:4px solid #EF9F27;">
+    <p class="title" style="color:var(--orange);">Overwrite Confirmation</p>
+    <p class="body" id="popup-overwrite-text" style="color:#6B4408;"></p>
+    <div class="popup-actions">
+      <button class="btn-primary" id="overwrite-confirm">Overwrite</button>
+      <button class="btn-secondary" id="overwrite-cancel">Cancel</button>
+    </div>
+  </div>
+
+  <div id="popup-error" class="popup" style="background:#FCEBEB; border-left:4px solid #E24B4A;">
+    <p class="title" style="color:var(--red);">Some Rows Could Not Be Read</p>
+    <p class="body" id="popup-error-text" style="color:#6B1F1F;"></p>
+  </div>
+
+  <div id="popup-rangemismatch" class="popup" style="background:#FCEBEB; border-left:4px solid #E24B4A;">
+    <p class="title" style="color:var(--red);">Date Ranges Don't Match</p>
+    <p class="body" id="popup-rangemismatch-text" style="color:#6B1F1F;"></p>
+    <div class="popup-actions">
+      <button class="btn-primary" id="rangemismatch-confirm">Send Anyway</button>
+      <button class="btn-secondary" id="rangemismatch-cancel">Cancel</button>
+    </div>
+  </div>
+
+  <div id="popup-success" class="popup" style="background:#E8F5E9; border-left:4px solid #3B6D11;">
+    <p class="title" style="color:var(--green);">Upload Complete</p>
+    <p class="body" id="popup-success-text" style="color:var(--green);"></p>
+  </div>
+
+</div>
+
+<script>
+const SUPABASE_URL = "https://riftievmqgnnylvbbsdv.supabase.co";
+const SUPABASE_KEY = "sb_publishable_cVVMzlvYb_PRUbsUppUYwA_5oeVcuGn";
+
+const LAB_CATS = ["CHEMISTRY","HEMATOLOGY","IMMUNOLOGY/SEROLOGY","MICROBIOLOGY","ENDOCRINOLGOY","ROUTINE","Lab Test Packages"];
+const RAD_CATS = ["XRAY","US","CT","MRI"];
+
+const BRANCH_KEYWORDS = [
+  { keyword: "Nasr", label: "Gulf-ALNasr" },
+  { keyword: "Mamoura", label: "Gulf-ALMamoura" },
+  { keyword: "Aziziyah", label: "Gulf-Alaziziyah" },
+  { keyword: "Khalifa", label: "ALarabi-MKH" }
+];
+
+function detectBranch(rawText) {
+  if (!rawText) return null;
+  const text = String(rawText);
+  for (const { keyword, label } of BRANCH_KEYWORDS) {
+    if (text.includes(keyword)) return label;
+  }
+  return null;
+}
+
+let parsedSummaries = []; // [{date, branch, revenue, visits, lab_count, lab_amount, rad_count, rad_amount, cash, credit}]
+let parseErrors = []; // [{row, reason}]
+let pendingSend = null;
+
+const dropZone = document.getElementById('drop-zone');
+const fileInput = document.getElementById('file-input');
+
+dropZone.addEventListener('click', () => fileInput.click());
+dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('dragover'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+dropZone.addEventListener('drop', (e) => {
+  e.preventDefault();
+  dropZone.classList.remove('dragover');
+  if (e.dataTransfer.files.length) {
+    fileInput.files = e.dataTransfer.files;
+    handleFiles([...e.dataTransfer.files]);
+  }
+});
+fileInput.addEventListener('change', (e) => {
+  if (e.target.files.length) handleFiles([...e.target.files]);
+});
+
+function excelDateToISO(value) {
+  if (typeof value === 'number') {
+    const utc_days = Math.floor(value - 25569);
+    const date = new Date(utc_days * 86400 * 1000);
+    return date.toISOString().slice(0, 10);
+  }
+  if (typeof value === 'string') {
+    const parts = value.split('/');
+    if (parts.length === 3) {
+      const [d, m, y] = parts;
+      return `${y}-${m.padStart(2,'0')}-${d.padStart(2,'0')}`;
+    }
+  }
+  return null;
+}
+
+function hidePopups() {
+  document.querySelectorAll('.popup').forEach(p => p.classList.remove('show'));
+}
+
+// Parses ONE file and resolves with { groups, totalRows, errors } — does not touch global state.
+function parseOneFile(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      try {
+        const data = new Uint8Array(e.target.result);
+        const workbook = XLSX.read(data, { type: 'array', cellDates: false });
+        const sheetName = workbook.SheetNames[0];
+        const sheet = workbook.Sheets[sheetName];
+
+        const rawRows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: null });
+        let headerRowIdx = -1;
+        for (let i = 0; i < rawRows.length; i++) {
+          if (rawRows[i] && rawRows[i].includes('Bill Creation Date')) {
+            headerRowIdx = i;
+            break;
+          }
+        }
+        if (headerRowIdx === -1) {
+          reject(`"${file.name}": could not find the header row ("Bill Creation Date"). Please check the file format.`);
+          return;
+        }
+
+        const headers = rawRows[headerRowIdx];
+        const dataRows = rawRows.slice(headerRowIdx + 1).filter(r => r && r.some(v => v !== null && v !== ''));
+
+        const colIdx = (name) => headers.indexOf(name);
+        const idxPaid = colIdx('Paid Amount');
+        const idxClaimed = colIdx('Amount Claimed');
+        const idxBranch = colIdx('Branch');
+        const idxCategory = colIdx('Service Category Name');
+        const idxVisit = colIdx('Visit No.');
+        const idxDate = colIdx('Bill Creation Date');
+
+        if ([idxPaid, idxClaimed, idxBranch, idxCategory, idxVisit, idxDate].includes(-1)) {
+          reject(`"${file.name}": missing one or more expected columns (Branch, Paid Amount, Amount Claimed, Service Category Name, Visit No., Bill Creation Date).`);
+          return;
+        }
+
+        const groups = {}; // key: "label|date" -> {paid, claimed, lab_count, lab_amount, rad_count, rad_amount, visits:Set}
+        const errors = [];
+
+        dataRows.forEach((row, i) => {
+          const rowNum = headerRowIdx + 2 + i;
+
+          const rawBranch = row[idxBranch];
+          const label = detectBranch(rawBranch);
+          if (!label) {
+            errors.push({ file: file.name, row: rowNum, reason: `unrecognized branch text "${rawBranch}"` });
+            return;
+          }
+
+          const isoDate = excelDateToISO(row[idxDate]);
+          if (!isoDate) {
+            errors.push({ file: file.name, row: rowNum, reason: 'invalid date' });
+            return;
+          }
+
+          const key = label + '|' + isoDate;
+          if (!groups[key]) {
+            groups[key] = { branch: label, date: isoDate, paid: 0, claimed: 0, lab_count: 0, lab_amount: 0, rad_count: 0, rad_amount: 0, visits: new Set() };
+          }
+          const g = groups[key];
+          const paid = parseFloat(row[idxPaid]) || 0;
+          const claimed = parseFloat(row[idxClaimed]) || 0;
+          const lineRevenue = paid + claimed;
+          g.paid += paid;
+          g.claimed += claimed;
+
+          const category = (row[idxCategory] || '').toString().trim();
+          if (LAB_CATS.includes(category)) { g.lab_count += 1; g.lab_amount += lineRevenue; }
+          if (RAD_CATS.includes(category)) { g.rad_count += 1; g.rad_amount += lineRevenue; }
+
+          if (row[idxVisit]) g.visits.add(row[idxVisit]);
+        });
+
+        resolve({ groups, totalRows: dataRows.length, errors });
+
+      } catch (err) {
+        console.error(err);
+        reject(`"${file.name}": could not be read. Please make sure it is a valid .xlsx export.`);
+      }
+    };
+    reader.onerror = () => reject(`"${file.name}": could not be read from disk.`);
+    reader.readAsArrayBuffer(file);
+  });
+}
+
+// Merges a single file's groups into a running combined groups object.
+// If two files both contain rows for the same Branch+Date, their numbers are added together
+// (e.g. two files each covering half of one day's transactions for the same branch).
+function mergeGroups(target, source) {
+  Object.entries(source).forEach(([key, g]) => {
+    if (!target[key]) {
+      target[key] = { branch: g.branch, date: g.date, paid: 0, claimed: 0, lab_count: 0, lab_amount: 0, rad_count: 0, rad_amount: 0, visits: new Set() };
+    }
+    const t = target[key];
+    t.paid += g.paid;
+    t.claimed += g.claimed;
+    t.lab_count += g.lab_count;
+    t.lab_amount += g.lab_amount;
+    t.rad_count += g.rad_count;
+    t.rad_amount += g.rad_amount;
+    g.visits.forEach(v => t.visits.add(v));
+  });
+}
+
+async function handleFiles(files) {
+  hidePopups();
+  document.getElementById('review-card').style.display = 'none';
+
+  const combinedGroups = {};
+  let totalRowsAcrossFiles = 0;
+  parseErrors = [];
+  const fileLevelErrors = [];
+
+  for (const file of files) {
+    try {
+      const { groups, totalRows, errors } = await parseOneFile(file);
+      mergeGroups(combinedGroups, groups);
+      totalRowsAcrossFiles += totalRows;
+      parseErrors = parseErrors.concat(errors);
+    } catch (fileErrorMessage) {
+      fileLevelErrors.push(fileErrorMessage);
+    }
+  }
+
+  if (fileLevelErrors.length && Object.keys(combinedGroups).length === 0) {
+    // every file failed outright — nothing to show
+    showSingleError(fileLevelErrors.join(' '));
+    return;
+  }
+
+  parsedSummaries = Object.values(combinedGroups).map(g => ({
+    date: g.date,
+    branch: g.branch,
+    revenue: Math.round((g.paid + g.claimed) * 100) / 100,
+    visits: g.visits.size,
+    lab_count: g.lab_count,
+    lab_amount: Math.round(g.lab_amount * 100) / 100,
+    rad_count: g.rad_count,
+    rad_amount: Math.round(g.rad_amount * 100) / 100,
+    cash: Math.round(g.paid * 100) / 100,
+    credit: Math.round(g.claimed * 100) / 100
+  }));
+
+  if (!parsedSummaries.length) {
+    showSingleError('No valid rows could be processed from the selected file(s).');
+    return;
+  }
+
+  renderReview(totalRowsAcrossFiles, files.length);
+
+  // Combine per-row parse errors and whole-file failures into one popup, if any occurred.
+  if (parseErrors.length || fileLevelErrors.length) {
+    showParseErrorPopup(parseErrors, totalRowsAcrossFiles, fileLevelErrors);
+  }
+}
+
+function showSingleError(message) {
+  document.getElementById('review-card').style.display = 'none';
+  const popup = document.getElementById('popup-error');
+  document.getElementById('popup-error-text').textContent = message;
+  popup.classList.add('show');
+}
+
+function showParseErrorPopup(errors, totalRows, fileLevelErrors) {
+  const popup = document.getElementById('popup-error');
+  const goodRows = totalRows - errors.length;
+  const grouped = {};
+  errors.forEach(e => {
+    grouped[e.reason] = (grouped[e.reason] || 0) + 1;
+  });
+  const reasonText = Object.entries(grouped).map(([reason, count]) => `${count} row(s): ${reason}`).join('; ');
+  document.getElementById('popup-error-text').textContent =
+    `${errors.length} row(s) were skipped: ${reasonText}. The remaining ${goodRows} rows were processed normally.`;
+  popup.classList.add('show');
+}
+
+function renderReview(totalRowsInFile, numFiles) {
+  const branchMap = {};
+  parsedSummaries.forEach(s => {
+    if (!branchMap[s.branch]) branchMap[s.branch] = [];
+    branchMap[s.branch].push(s);
+  });
+
+  const branchNames = Object.keys(branchMap);
+  document.getElementById('summary-branches').textContent = branchNames.length;
+  document.getElementById('summary-rows').textContent = totalRowsInFile.toLocaleString();
+  const filesBox = document.getElementById('summary-files-box');
+  if (numFiles && numFiles > 1) {
+    filesBox.style.display = 'block';
+    document.getElementById('summary-files').textContent = numFiles;
+  } else {
+    filesBox.style.display = 'none';
+  }
+
+  // compute global date range across all branches in this file
+  const allDates = parsedSummaries.map(s => s.date).sort();
+  const globalMin = allDates[0];
+  const globalMax = allDates[allDates.length - 1];
+
+  const tbody = document.getElementById('review-tbody');
+  tbody.innerHTML = '';
+  let anyMismatch = false;
+
+  branchNames.forEach(branch => {
+    const rows = branchMap[branch].sort((a, b) => a.date.localeCompare(b.date));
+    const minDate = rows[0].date;
+    const maxDate = rows[rows.length - 1].date;
+    const totalRevenue = rows.reduce((sum, r) => sum + r.revenue, 0);
+    const isComplete = (minDate === globalMin && maxDate === globalMax);
+    if (!isComplete) anyMismatch = true;
+
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td>${branch}</td>
+      <td style="${isComplete ? '' : 'color:var(--orange); font-weight:600;'}">${fmtDate(minDate)} – ${fmtDate(maxDate)}</td>
+      <td class="r">${rows.length}</td>
+      <td class="r">QAR ${Math.round(totalRevenue).toLocaleString()}</td>
+      <td class="c" style="color:${isComplete ? 'var(--green)' : 'var(--orange)'};">${isComplete ? '✓ Ready' : '⚠ Range Differs'}</td>
+    `;
+    tbody.appendChild(tr);
+  });
+
+  const rangeWarning = document.getElementById('range-warning');
+  if (anyMismatch) {
+    rangeWarning.style.display = 'block';
+    rangeWarning.textContent = `⚠ Not all branches in this file cover the same date range (${fmtDate(globalMin)} – ${fmtDate(globalMax)}). Sending anyway may leave gaps for branches with shorter coverage.`;
+  } else {
+    rangeWarning.style.display = 'none';
+  }
+
+  document.getElementById('review-card').style.display = 'block';
+}
+
+function fmtDate(iso) {
+  const d = new Date(iso + 'T00:00:00');
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+document.getElementById('send-btn').addEventListener('click', async () => {
+  if (!parsedSummaries.length) return;
+  hidePopups();
+
+  // Step 1: check against existing dashboard data for date-range mismatch
+  try {
+    const existingResp = await fetch(`${SUPABASE_URL}/rest/v1/daily_revenue?select=branch,date`, {
+      headers: { 'apikey': SUPABASE_KEY }
+    });
+    const existing = existingResp.ok ? await existingResp.json() : [];
+    const newBranches = new Set(parsedSummaries.map(s => s.branch));
+    const otherBranchDates = existing.filter(r => !newBranches.has(r.branch)).map(r => r.date);
+
+    if (otherBranchDates.length) {
+      const otherMax = otherBranchDates.sort().pop();
+      const newMax = parsedSummaries.map(s => s.date).sort().pop();
+      if (newMax < otherMax) {
+        pendingSend = parsedSummaries;
+        const popup = document.getElementById('popup-rangemismatch');
+        document.getElementById('popup-rangemismatch-text').textContent =
+          `This upload covers data through ${fmtDate(newMax)}, but other branches on the dashboard already have data through ${fmtDate(otherMax)}. Continue anyway, or check the file?`;
+        popup.classList.add('show');
+        return;
+      }
+    }
+  } catch (err) {
+    console.error('Range check failed', err);
+  }
+
+  // Step 2: check for existing rows that would be overwritten
+  await checkOverwriteAndSend(parsedSummaries);
+});
+
+document.getElementById('rangemismatch-confirm').addEventListener('click', async () => {
+  document.getElementById('popup-rangemismatch').classList.remove('show');
+  await checkOverwriteAndSend(pendingSend);
+});
+document.getElementById('rangemismatch-cancel').addEventListener('click', () => {
+  document.getElementById('popup-rangemismatch').classList.remove('show');
+});
+
+async function checkOverwriteAndSend(summaries) {
+  try {
+    const branchDatePairs = summaries.map(s => `${s.branch}|${s.date}`);
+    const existingResp = await fetch(`${SUPABASE_URL}/rest/v1/daily_revenue?select=branch,date`, {
+      headers: { 'apikey': SUPABASE_KEY }
+    });
+    const existing = existingResp.ok ? await existingResp.json() : [];
+    const existingSet = new Set(existing.map(r => `${r.branch}|${r.date}`));
+    const overlapping = branchDatePairs.filter(p => existingSet.has(p));
+
+    if (overlapping.length) {
+      const byBranch = {};
+      overlapping.forEach(p => {
+        const [branch] = p.split('|');
+        byBranch[branch] = (byBranch[branch] || 0) + 1;
+      });
+      const text = Object.entries(byBranch).map(([b, n]) => `${n} day(s) for ${b}`).join(', ');
+      pendingSend = summaries;
+      const popup = document.getElementById('popup-overwrite');
+      document.getElementById('popup-overwrite-text').textContent =
+        `${text} already exist in the dashboard. Uploading will overwrite them with this file's data. Continue?`;
+      popup.classList.add('show');
+      return;
+    }
+
+    await sendToDashboard(summaries);
+  } catch (err) {
+    console.error(err);
+    alert('Could not check existing data. Check your connection and try again.');
+  }
+}
+
+document.getElementById('overwrite-confirm').addEventListener('click', async () => {
+  document.getElementById('popup-overwrite').classList.remove('show');
+  await sendToDashboard(pendingSend);
+});
+document.getElementById('overwrite-cancel').addEventListener('click', () => {
+  document.getElementById('popup-overwrite').classList.remove('show');
+});
+
+async function sendToDashboard(summaries) {
+  const btn = document.getElementById('send-btn');
+  btn.disabled = true;
+  btn.textContent = 'Sending...';
+
+  let successCount = 0;
+  try {
+    for (const s of summaries) {
+      await fetch(`${SUPABASE_URL}/rest/v1/daily_revenue?date=eq.${s.date}&branch=eq.${encodeURIComponent(s.branch)}`, {
+        method: 'DELETE',
+        headers: { 'apikey': SUPABASE_KEY }
+      });
+      const insResp = await fetch(`${SUPABASE_URL}/rest/v1/daily_revenue`, {
+        method: 'POST',
+        headers: { 'apikey': SUPABASE_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
+        body: JSON.stringify(s)
+      });
+      if (insResp.ok) successCount++;
+    }
+
+    const popup = document.getElementById('popup-success');
+    document.getElementById('popup-success-text').textContent =
+      `${successCount} of ${summaries.length} day(s) sent successfully. The dashboard will reflect this automatically.`;
+    popup.classList.add('show');
+
+  } catch (err) {
+    console.error(err);
+    alert('Could not reach the database. Check your connection and try again.');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Send All to Dashboard';
+  }
+}
+</script>
+
+</body>
+</html>

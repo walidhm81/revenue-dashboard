@@ -1,0 +1,940 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Daily Revenue</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/chartjs-plugin-datalabels/2.2.0/chartjs-plugin-datalabels.min.js"></script>
+<script>
+  function ensureChartLoaded(onReady) {
+    if (typeof Chart !== 'undefined') { onReady(); return; }
+    const fallback = document.createElement('script');
+    fallback.src = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js';
+    fallback.onload = () => onReady();
+    fallback.onerror = () => showChartLoadError();
+    document.head.appendChild(fallback);
+    setTimeout(() => { if (typeof Chart === 'undefined') showChartLoadError(); }, 4000);
+  }
+  function showChartLoadError() {
+    const banner = document.createElement('div');
+    banner.style.cssText = 'background:#FFEBEE;color:#C62828;padding:12px 18px;border-radius:8px;font-size:13px;margin-bottom:16px;';
+    banner.textContent = '⚠️ Charts could not load (network/firewall may be blocking the chart library). KPI numbers are still accurate — only the trend chart and donut are affected.';
+    document.body.insertBefore(banner, document.body.firstChild.nextSibling);
+  }
+</script>
+<style>
+  :root {
+    --navy: #0A4D68; --teal: #088395; --light-blue: #D9EEF2; --gray: #5F5E5A;
+    --green: #639922; --green-dark: #3B6D11; --red: #E24B4A; --red-dark: #A32D2D;
+    --orange: #EF9F27; --orange-dark: #854F0B;
+    --blue-line: #378ADD; --blue-text: #0C447C; --teal-line: #1D9E75; --teal-text: #085041;
+  }
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; margin: 0; background: #F8F9FA; color: #2C2C2A; }
+  .container { max-width: 1100px; margin: 0 auto; padding: 20px; }
+
+  .header { background: linear-gradient(120deg, var(--navy), var(--teal)); border-radius: 14px; padding: 18px 22px; margin-bottom: 16px; text-align: center; }
+  .header p { color: white; font-size: 20px; font-weight: 700; margin: 0; }
+
+  #alert-banner { background: #FCEBEB; border-left: 4px solid var(--red); border-radius: 0 10px 10px 0; padding: 10px 16px; margin-bottom: 14px; display: none; }
+  #alert-banner p { font-size: 13px; color: #791F1F; margin: 0; }
+
+  .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+  .tab-btn { background: white; border: 1px solid #D0D5DD; border-radius: 18px; padding: 7px 16px; font-size: 13px; cursor: pointer; min-height: 44px; }
+  .tab-btn.active { background: var(--navy); color: white; border: none; font-weight: 600; }
+  .helper-text { font-size: 11px; color: var(--gray); margin: 0 0 14px; }
+
+  .view-tabs { display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }
+  .view-tab { background: white; border: 1px solid #D0D5DD; border-radius: 18px; padding: 7px 16px; font-size: 13px; cursor: pointer; min-height: 44px; }
+  .view-tab.active { background: var(--light-blue); color: var(--navy); border: 1px solid var(--navy); font-weight: 600; }
+
+  #custom-range-box { display: none; background: white; border: 1px solid #EEEDE8; border-radius: 12px; padding: 14px 16px; margin-bottom: 16px; align-items: center; gap: 10px; flex-wrap: wrap; }
+  #custom-range-box label { font-size: 12px; color: var(--gray); }
+  #custom-range-box input { font-size: 13px; padding: 7px 10px; border: 1px solid #D0D5DD; border-radius: 6px; }
+  #custom-range-box button { background: var(--navy); color: white; border: none; border-radius: 6px; padding: 8px 16px; font-size: 13px; font-weight: 600; cursor: pointer; min-height: 40px; }
+
+  .section-label { font-size: 12px; font-weight: 700; color: #888780; text-transform: uppercase; letter-spacing: 0.04em; margin: 0 0 8px; }
+  .section-label .sub { font-weight: 400; text-transform: none; color: #B4B2A9; }
+
+  .flip-outer { perspective: 1200px; margin-bottom: 10px; }
+  .flip-inner { position: relative; width: 100%; min-height: 145px; transition: transform 0.5s; transform-style: preserve-3d; cursor: pointer; }
+  .flip-inner.flipped { transform: rotateY(180deg); }
+  .flip-face { position: absolute; width: 100%; height: 100%; backface-visibility: hidden; background: white; border: 1px solid #EEEDE8; border-radius: 12px; padding: 14px; box-sizing: border-box; top: 0; left: 0; }
+  .flip-face.back { transform: rotateY(180deg); }
+  /* Vertical flip variant — rotates top-to-bottom instead of side-to-side */
+  .flip-inner.flip-vertical.flipped { transform: rotateX(180deg); }
+  .flip-inner.flip-vertical .flip-face.back { transform: rotateX(180deg); }
+  .flip-front-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; height: 100%; }
+  .flip-label { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+  .flip-label p { font-size: 13px; color: var(--gray); margin: 0; }
+  .flip-value { font-size: 22px; font-weight: 700; margin: 0; }
+  .flip-trend { font-size: 12px; margin: 6px 0 0; font-weight: 600; }
+  .flip-hint { font-size: 9px; color: #B4B2A9; margin: 8px 0 0; }
+  .flip-back-title { font-size: 12px; color: var(--gray); margin: 0 0 6px; }
+  .flip-stats { display: flex; justify-content: space-between; margin-top: 6px; }
+  .flip-stats div p:first-child { font-size: 9px; color: #888780; margin: 0; }
+  .flip-stats div p:last-child { font-size: 13px; font-weight: 700; margin: 0; }
+
+  .activity-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+  .fin-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 22px; }
+
+  .compare-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; flex-wrap: wrap; gap: 10px; }
+  .toggle-group { display: flex; gap: 6px; background: #F0F2F4; border-radius: 18px; padding: 3px; }
+  .toggle-btn { background: transparent; color: var(--gray); border: none; border-radius: 16px; padding: 6px 12px; font-size: 12px; cursor: pointer; min-height: 38px; }
+  .toggle-btn.active { background: var(--navy); color: white; font-weight: 600; }
+
+  #month-stepper { display: none; align-items: center; justify-content: center; gap: 16px; margin-bottom: 16px; }
+  .arrow-btn { background: white; border: 1px solid #D0D5DD; border-radius: 50%; width: 36px; height: 36px; font-size: 16px; cursor: pointer; color: var(--navy); }
+  .arrow-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+  #month-label { font-size: 14px; font-weight: 600; color: #2C2C2A; margin: 0; min-width: 130px; text-align: center; }
+
+  .ranking-card { background: white; border: 1px solid #EEEDE8; border-radius: 14px; overflow: hidden; margin-bottom: 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; padding: 8px 16px; color: var(--gray); font-weight: 600; font-size: 11px; background: #F8F9FA; }
+  th.r, td.r { text-align: right; }
+  td { padding: 10px 16px; border-bottom: 1px solid #F4F3EF; }
+  tr.rank-row { cursor: pointer; }
+  .ranking-mobile-delta { display: none; font-size: 10px; margin-top: 2px; }
+  .warn-note { font-size: 10px; color: var(--orange-dark); margin: 0 0 18px; }
+  .table-scroll { overflow-x: auto; }
+
+  .trend-card { background: white; border: 2px solid var(--navy); border-radius: 14px; padding: 18px; }
+  .trend-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 4px; gap: 10px; }
+  .cc-box { background: #F8F9FA; border: 1px solid #EEEDE8; border-radius: 10px; padding: 8px 10px; cursor: pointer; min-width: 130px; flex-shrink: 0; }
+  .chart-legend { display: flex; gap: 12px; margin: 14px 0 14px; flex-wrap: wrap; }
+  .chart-wrap { position: relative; height: 280px; width: 100%; }
+  .chart-wrap canvas { max-width: 100%; }
+
+  .empty-state { text-align: center; padding: 60px 20px; color: var(--gray); background: white; border-radius: 10px; }
+
+  #cc-modal-overlay { display: none; position: fixed; top:0; left:0; width:100%; height:100%; background: rgba(0,0,0,0.4); z-index: 100; align-items: center; justify-content: center; padding: 20px; }
+  #cc-modal { background: white; border-radius: 14px; padding: 24px; max-width: 380px; width: 100%; }
+
+  @media (max-width: 700px) {
+    .container { padding: 12px; }
+    .header { padding: 16px; }
+    .header p { font-size: 18px; }
+    .activity-grid { grid-template-columns: 1fr; }
+    .fin-grid { grid-template-columns: repeat(2, 1fr); }
+    .compare-row { flex-direction: column; align-items: flex-start; }
+    th:nth-child(4), td:nth-child(4) { display: none; }
+    .ranking-mobile-delta { display: block; }
+    .trend-header { flex-direction: column; }
+    .cc-box { width: 100%; }
+    .flip-front-row { flex-direction: column; align-items: flex-start; gap: 8px; }
+    .flip-front-row svg { width: 100% !important; }
+    table { font-size: 11px; }
+    th, td { padding: 8px 6px; }
+    th.r, td.r { white-space: nowrap; }
+  }
+  @media (max-width: 420px) {
+    .fin-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<div class="container">
+
+  <div class="header"><p>Daily Revenue</p></div>
+
+  <div id="alert-banner"><p></p></div>
+
+  <div class="tabs" id="branch-tabs"></div>
+  <p class="helper-text">Tabs Are Multi-Select — Pick Any Combination, or Use "All Branches"</p>
+
+  <div class="view-tabs" id="view-tabs">
+    <button class="view-tab active" data-mode="daily">Daily</button>
+    <button class="view-tab" data-mode="weekly">Weekly</button>
+    <button class="view-tab" data-mode="monthly">Monthly</button>
+    <button class="view-tab" data-mode="custom">📅 Custom Range</button>
+  </div>
+
+  <div id="custom-range-box">
+    <label>From</label>
+    <input type="text" id="custom-from" placeholder="YYYY-MM-DD" />
+    <label>To</label>
+    <input type="text" id="custom-to" placeholder="YYYY-MM-DD" />
+    <button id="custom-apply">Apply</button>
+  </div>
+
+  <div id="dashboard-content" style="display:none;">
+
+    <p class="section-label">Activity <span class="sub">— Tap Any Card for 30-Day History</span></p>
+    <div id="activity-visits" style="margin-bottom:10px;"></div>
+    <div class="activity-grid" id="activity-lab" style="margin-bottom:10px;"></div>
+    <div class="activity-grid" id="activity-rad" style="margin-bottom:22px;"></div>
+
+    <p class="section-label">Financial <span class="sub">— Tap Any Card for 30-Day History</span></p>
+    <div class="fin-grid" id="financial-cards"></div>
+
+    <p class="section-label">Branch Comparison <span class="sub" style="text-transform:none;">— Independent of Main Dashboard View</span></p>
+
+    <div class="compare-row">
+      <div class="tabs" id="compare-metric-tabs" style="margin-bottom:0;">
+        <button class="tab-btn active" data-metric="revenue">Revenue</button>
+        <button class="tab-btn" data-metric="visits">Visits</button>
+        <button class="tab-btn" data-metric="cashratio">Cash Ratio</button>
+      </div>
+      <div class="toggle-group" id="compare-period-toggle">
+        <button class="toggle-btn active" data-period="daily">Daily</button>
+        <button class="toggle-btn" data-period="weekly">Weekly</button>
+        <button class="toggle-btn" data-period="monthly">Monthly</button>
+      </div>
+    </div>
+
+    <div id="month-stepper">
+      <button class="arrow-btn" id="month-prev">‹</button>
+      <p id="month-label">—</p>
+      <button class="arrow-btn" id="month-next">›</button>
+    </div>
+
+    <div class="table-scroll">
+      <div class="ranking-card">
+        <table id="ranking-table">
+          <thead>
+            <tr>
+              <th style="width:50px;">Rank</th>
+              <th>Branch</th>
+              <th class="r" id="th-current">Current</th>
+              <th class="r" id="th-prior">Prior</th>
+              <th class="r">Change</th>
+            </tr>
+          </thead>
+          <tbody id="ranking-body"></tbody>
+        </table>
+      </div>
+    </div>
+    <p class="warn-note" id="ranking-warning" style="display:none;"></p>
+
+    <div class="trend-card">
+      <div class="trend-header">
+        <div>
+          <p style="font-size:13px; color:var(--gray); margin:0 0 4px;" id="trend-title">Revenue Trend</p>
+          <p style="font-size:18px; font-weight:700; margin:0;" id="trend-total">—</p>
+        </div>
+        <div class="cc-box" id="cc-box-small">
+          <p style="font-size:10px; color:var(--gray); margin:0 0 6px;">Cash vs Credit · Click to Enlarge</p>
+          <div style="display:flex; align-items:center; gap:8px;">
+            <div id="cc-ring-small" style="width:44px; height:44px; border-radius:50%; display:flex; align-items:center; justify-content:center; flex-shrink:0;">
+              <div style="width:28px; height:28px; border-radius:50%; background:white; display:flex; align-items:center; justify-content:center;">
+                <span id="cc-pct-small" style="font-size:9px; font-weight:700;">—</span>
+              </div>
+            </div>
+            <div>
+              <p style="font-size:9px; margin:0 0 2px; color:var(--blue-text); font-weight:600; white-space:nowrap;" id="cc-cash-small">Cash —</p>
+              <p style="font-size:9px; margin:0; color:#993C1D; font-weight:600; white-space:nowrap;" id="cc-credit-small">Credit —</p>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="chart-legend" id="trend-legend"></div>
+      <div class="chart-wrap"><canvas id="trend-chart"></canvas></div>
+    </div>
+
+  </div>
+
+  <div class="empty-state" id="empty-state">
+    <p>No data has been uploaded yet.</p>
+    <p style="font-size:13px;">Use the upload page to send a branch's daily figures — they'll appear here automatically.</p>
+  </div>
+
+</div>
+
+<div id="cc-modal-overlay">
+  <div id="cc-modal">
+    <p style="font-size:14px; color:var(--navy); margin:0 0 16px; font-weight:600;">Cash vs Credit — Breakdown</p>
+    <div style="display:flex; align-items:center; gap:28px; flex-wrap:wrap;">
+      <div id="cc-ring-large" style="width:150px; height:150px; border-radius:50%; display:flex; align-items:center; justify-content:center;">
+        <div style="width:94px; height:94px; border-radius:50%; background:white; display:flex; flex-direction:column; align-items:center; justify-content:center;">
+          <span id="cc-pct-large" style="font-size:22px; font-weight:700;">—</span>
+          <span style="font-size:9px; color:var(--gray);">Cash Ratio</span>
+        </div>
+      </div>
+      <div>
+        <div style="display:flex; align-items:center; gap:8px; margin-bottom:10px;">
+          <span style="width:10px; height:10px; border-radius:2px; background:var(--blue-line); display:inline-block;"></span>
+          <span style="font-size:14px; width:48px; display:inline-block;">Cash</span>
+          <span id="cc-cash-large" style="font-size:14px; font-weight:700; white-space:nowrap;">—</span>
+        </div>
+        <div style="display:flex; align-items:center; gap:8px;">
+          <span style="width:10px; height:10px; border-radius:2px; background:#D85A30; display:inline-block;"></span>
+          <span style="font-size:14px; width:48px; display:inline-block;">Credit</span>
+          <span id="cc-credit-large" style="font-size:14px; font-weight:700; white-space:nowrap;">—</span>
+        </div>
+      </div>
+    </div>
+    <button id="cc-modal-close" style="margin-top:18px; width:100%; background:#F0F2F4; border:none; border-radius:8px; padding:10px; font-size:13px; cursor:pointer; min-height:44px;">Close</button>
+  </div>
+</div>
+
+<script>
+const SUPABASE_URL = "https://riftievmqgnnylvbbsdv.supabase.co";
+const SUPABASE_KEY = "sb_publishable_cVVMzlvYb_PRUbsUppUYwA_5oeVcuGn";
+
+let RAW = [];
+let branches = ["All branches"];
+let selectedTopBranches = new Set();
+let viewMode = "daily";
+let customFrom = null, customTo = null;
+
+let compareMetric = "revenue";
+let comparePeriod = "daily";
+let selectedCompareBranches = new Set();
+let monthCursor = null; // {year, month} 1-indexed month
+
+let trendChart;
+
+const BRANCH_COLORS = {};
+const PALETTE = ["#378ADD", "#1D9E75", "#D85A30", "#D4537E", "#9B59B6", "#16A085"];
+
+function colorFor(branch) {
+  if (!BRANCH_COLORS[branch]) {
+    const idx = Object.keys(BRANCH_COLORS).length % PALETTE.length;
+    BRANCH_COLORS[branch] = PALETTE[idx];
+  }
+  return BRANCH_COLORS[branch];
+}
+
+async function loadData() {
+  try {
+    const resp = await fetch(`${SUPABASE_URL}/rest/v1/daily_revenue?select=*&order=date.asc`, {
+      headers: { 'apikey': SUPABASE_KEY }
+    });
+    if (!resp.ok) throw new Error(await resp.text());
+    const rows = await resp.json();
+
+    RAW = rows.map(r => ({
+      date: r.date,
+      branch: r.branch,
+      revenue: Number(r.revenue) || 0,
+      visits: Number(r.visits) || 0,
+      lab_count: Number(r.lab_count) || 0,
+      lab_amount: Number(r.lab_amount) || 0,
+      rad_count: Number(r.rad_count) || 0,
+      rad_amount: Number(r.rad_amount) || 0,
+      cash: Number(r.cash) || 0,
+      credit: Number(r.credit) || 0
+    }));
+
+    if (!RAW.length) {
+      document.getElementById('dashboard-content').style.display = 'none';
+      document.getElementById('empty-state').style.display = 'block';
+      return;
+    }
+
+    document.getElementById('empty-state').style.display = 'none';
+    document.getElementById('dashboard-content').style.display = 'block';
+
+    const branchSet = [...new Set(RAW.map(r => r.branch))].sort();
+    branches = ["All branches", ...branchSet];
+    branchSet.forEach(colorFor);
+
+    if (selectedTopBranches.size === 0) {
+      branchSet.forEach(b => selectedTopBranches.add(b));
+    }
+
+    if (!monthCursor) {
+      const dates = [...new Set(RAW.map(r => r.date))].sort();
+      const lastDate = dates[dates.length - 1];
+      const [y, m] = lastDate.split('-').map(Number);
+      monthCursor = { year: y, month: m };
+    }
+
+    buildTopTabs();
+    renderAll();
+
+  } catch (err) {
+    console.error(err);
+    const el = document.getElementById('empty-state');
+    el.style.display = 'block';
+    el.innerHTML = '<p>⚠️ Could not load data. Check your internet connection or try again shortly.</p>';
+  }
+}
+
+function buildTopTabs() {
+  const wrap = document.getElementById('branch-tabs');
+  wrap.innerHTML = '';
+  branches.filter(b => b !== "All branches").forEach(b => {
+    const btn = document.createElement('button');
+    btn.className = 'tab-btn' + (selectedTopBranches.has(b) ? ' active' : '');
+    btn.textContent = b;
+    btn.onclick = () => {
+      if (selectedTopBranches.has(b)) selectedTopBranches.delete(b);
+      else selectedTopBranches.add(b);
+      // if nothing is selected, fall back to all branches rather than showing nothing
+      if (selectedTopBranches.size === 0) {
+        branches.filter(x => x !== "All branches").forEach(x => selectedTopBranches.add(x));
+      }
+      buildTopTabs();
+      renderAll();
+    };
+    wrap.appendChild(btn);
+  });
+}
+
+document.querySelectorAll('#view-tabs .view-tab').forEach(btn => {
+  btn.addEventListener('click', () => {
+    viewMode = btn.dataset.mode;
+    document.querySelectorAll('#view-tabs .view-tab').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById('custom-range-box').style.display = (viewMode === 'custom') ? 'flex' : 'none';
+    renderAll();
+  });
+});
+document.getElementById('custom-apply').addEventListener('click', () => {
+  customFrom = document.getElementById('custom-from').value.trim();
+  customTo = document.getElementById('custom-to').value.trim();
+  renderAll();
+});
+
+document.querySelectorAll('#compare-metric-tabs .tab-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    compareMetric = btn.dataset.metric;
+    document.querySelectorAll('#compare-metric-tabs .tab-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    renderTrendAndRanking();
+  });
+});
+document.querySelectorAll('#compare-period-toggle .toggle-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    comparePeriod = btn.dataset.period;
+    document.querySelectorAll('#compare-period-toggle .toggle-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById('month-stepper').style.display = (comparePeriod === 'monthly') ? 'flex' : 'none';
+    renderTrendAndRanking();
+  });
+});
+document.getElementById('month-prev').addEventListener('click', () => {
+  monthCursor.month -= 1;
+  if (monthCursor.month < 1) { monthCursor.month = 12; monthCursor.year -= 1; }
+  renderTrendAndRanking();
+});
+document.getElementById('month-next').addEventListener('click', () => {
+  monthCursor.month += 1;
+  if (monthCursor.month > 12) { monthCursor.month = 1; monthCursor.year += 1; }
+  renderTrendAndRanking();
+});
+
+function monthName(m) {
+  return ["January","February","March","April","May","June","July","August","September","October","November","December"][m-1];
+}
+function fmtDate(iso) {
+  const d = new Date(iso + 'T00:00:00');
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+function isoWeekKey(iso) {
+  const d = new Date(iso + 'T00:00:00');
+  const day = (d.getDay() + 6) % 7;
+  const monday = new Date(d);
+  monday.setDate(d.getDate() - day);
+  return monday.toISOString().slice(0, 10);
+}
+function monthKey(iso) { return iso.slice(0, 7); }
+
+function filterByTopSelection(rows) {
+  if (selectedTopBranches.has("All branches")) return rows;
+  return rows.filter(r => selectedTopBranches.has(r.branch));
+}
+
+function periodRowsForViewMode() {
+  const dates = [...new Set(RAW.map(r => r.date))].sort();
+  if (!dates.length) return { current: [], prior: [], label: '', incomplete: false };
+  const lastDate = dates[dates.length - 1];
+
+  // Determine which branches are relevant to the current top selection
+  const relevantBranches = selectedTopBranches.has("All branches")
+    ? [...new Set(RAW.map(r => r.branch))]
+    : [...selectedTopBranches];
+
+  // Flag if any relevant branch's latest date doesn't match the global latest date
+  let incomplete = false;
+  relevantBranches.forEach(b => {
+    const branchDates = RAW.filter(r => r.branch === b).map(r => r.date);
+    if (branchDates.length && Math.max(...branchDates.map(d => new Date(d).getTime())) < new Date(lastDate).getTime()) {
+      incomplete = true;
+    }
+  });
+
+  if (viewMode === 'daily') {
+    const idx = dates.indexOf(lastDate);
+    const priorDate = idx > 0 ? dates[idx - 1] : null;
+    return {
+      current: RAW.filter(r => r.date === lastDate),
+      prior: priorDate ? RAW.filter(r => r.date === priorDate) : [],
+      label: fmtDate(lastDate),
+      incomplete
+    };
+  }
+  if (viewMode === 'weekly') {
+    const curWeek = isoWeekKey(lastDate);
+    const curWeekStart = new Date(curWeek + 'T00:00:00');
+    const priorWeekStart = new Date(curWeekStart); priorWeekStart.setDate(curWeekStart.getDate() - 7);
+    const priorWeek = priorWeekStart.toISOString().slice(0, 10);
+    return {
+      current: RAW.filter(r => isoWeekKey(r.date) === curWeek),
+      prior: RAW.filter(r => isoWeekKey(r.date) === priorWeek),
+      label: 'Week of ' + fmtDate(curWeek),
+      incomplete
+    };
+  }
+  if (viewMode === 'monthly') {
+    const curMonth = monthKey(lastDate);
+    const [y, m] = curMonth.split('-').map(Number);
+    const priorM = m === 1 ? 12 : m - 1;
+    const priorY = m === 1 ? y - 1 : y;
+    const priorMonth = `${priorY}-${String(priorM).padStart(2,'0')}`;
+    return {
+      current: RAW.filter(r => monthKey(r.date) === curMonth),
+      prior: RAW.filter(r => monthKey(r.date) === priorMonth),
+      label: monthName(m) + ' ' + y,
+      incomplete
+    };
+  }
+  if (viewMode === 'custom' && customFrom && customTo) {
+    return {
+      current: RAW.filter(r => r.date >= customFrom && r.date <= customTo),
+      prior: [],
+      label: customFrom + ' to ' + customTo,
+      incomplete
+    };
+  }
+  return { current: RAW.filter(r => r.date === lastDate), prior: [], label: fmtDate(lastDate) };
+}
+
+function sumRows(rows) {
+  return rows.reduce((acc, r) => {
+    acc.revenue += r.revenue; acc.visits += r.visits;
+    acc.lab_count += r.lab_count; acc.lab_amount += r.lab_amount;
+    acc.rad_count += r.rad_count; acc.rad_amount += r.rad_amount;
+    acc.cash += r.cash; acc.credit += r.credit;
+    return acc;
+  }, { revenue:0, visits:0, lab_count:0, lab_amount:0, rad_count:0, rad_amount:0, cash:0, credit:0 });
+}
+
+// Returns { high, average, low, points } for the given metric key (e.g. 'visits', 'lab_count'),
+// summed across whatever top-branch selection is active, over the last 30 days of real data.
+function thirtyDayStats(metricKey) {
+  const dates = [...new Set(RAW.map(r => r.date))].sort().slice(-30);
+  if (!dates.length) return { high: null, average: null, low: null, points: [] };
+  const dailyTotals = dates.map(d => {
+    const rows = filterByTopSelection(RAW.filter(r => r.date === d));
+    return sumRows(rows)[metricKey] || 0;
+  });
+  const high = Math.max(...dailyTotals);
+  const low = Math.min(...dailyTotals);
+  const average = dailyTotals.reduce((a, b) => a + b, 0) / dailyTotals.length;
+  return { high, average, low, points: dailyTotals };
+}
+
+function sparkSvgPoints(values, width, height) {
+  if (!values.length) return `0,${height/2} ${width},${height/2}`;
+  const max = Math.max(...values), min = Math.min(...values);
+  const range = max - min || 1;
+  return values.map((v, i) => {
+    const x = (i / Math.max(values.length - 1, 1)) * width;
+    const y = height - ((v - min) / range) * height;
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  }).join(' ');
+}
+
+function fmtStat(n, isPercent) {
+  if (n === null || n === undefined) return '—';
+  return isPercent ? n.toFixed(1) + '%' : Math.round(n).toLocaleString();
+}
+
+function pctDelta(cur, prior) {
+  if (prior === 0) return null;
+  return ((cur - prior) / prior) * 100;
+}
+
+function trendBadge(delta, suffix) {
+  suffix = suffix || '% vs Last Period';
+  if (delta === null || delta === undefined) {
+    return { text: 'No Prior Period', color: 'var(--orange-dark)' };
+  }
+  const up = delta >= 0;
+  return {
+    text: (up ? '▲ ' : '▼ ') + Math.abs(delta).toFixed(0) + suffix,
+    color: up ? 'var(--green-dark)' : 'var(--red-dark)'
+  };
+}
+
+function periodSuffixLabel() {
+  if (viewMode === 'daily') return ' vs Last Day';
+  if (viewMode === 'weekly') return ' vs Last Week';
+  if (viewMode === 'monthly') return ' vs Last Month';
+  return '';
+}
+
+function activityCard(opts) {
+  const { icon, label, value, delta, sparkPoints, color, dashed, metricKey, vertical } = opts;
+  const badge = trendBadge(delta, '%' + periodSuffixLabel());
+  const sparkStroke = dashed ? color : color;
+  const dash = dashed ? 'stroke-dasharray="3,3"' : '';
+  const pts = sparkPoints || "0,16 60,16";
+  const flipClass = vertical ? 'flip-inner flip-vertical' : 'flip-inner';
+
+  const stats = metricKey ? thirtyDayStats(metricKey) : { high: null, average: null, low: null, points: [] };
+  const backSparkPoints = sparkSvgPoints(stats.points, 280, 36);
+
+  return `
+    <div class="flip-outer">
+      <div class="${flipClass}" data-flip>
+        <div class="flip-face front" style="border-left:4px solid ${color};">
+          <div class="flip-front-row">
+            <div>
+              <div class="flip-label"><span>${icon}</span><p>${label}</p></div>
+              <p class="flip-value">${value}</p>
+              <p class="flip-trend" style="color:${badge.color};">${badge.text}</p>
+              <p class="flip-hint">Tap for 30-day trend</p>
+            </div>
+            <svg viewBox="0 0 90 38" style="width:90px;height:38px;flex-shrink:0;">
+              <polyline points="${pts}" fill="none" stroke="${sparkStroke}" stroke-width="2" ${dash}/>
+            </svg>
+          </div>
+        </div>
+        <div class="flip-face back" style="border-left:4px solid ${color};">
+          <p class="flip-back-title">${label} — Last 30 Days</p>
+          <svg viewBox="0 0 280 36" style="width:100%;height:36px;">
+            <polyline points="${backSparkPoints}" fill="none" stroke="${color}" stroke-width="1.5"/>
+          </svg>
+          <div class="flip-stats">
+            <div><p>High</p><p>${fmtStat(stats.high)}</p></div>
+            <div><p>Average</p><p>${fmtStat(stats.average)}</p></div>
+            <div><p>Low</p><p>${fmtStat(stats.low)}</p></div>
+          </div>
+          <p class="flip-hint">Tap to flip back</p>
+        </div>
+      </div>
+    </div>`;
+}
+
+function finCard(opts) {
+  const { label, value, delta, color, isPercent, metricKey, isRatio } = opts;
+  const badge = trendBadge(delta, isPercent ? 'pt vs Last Period' : ('%' + periodSuffixLabel()));
+
+  let stats = { high: null, average: null, low: null, points: [] };
+  if (metricKey === 'cashratio') {
+    const dates = [...new Set(RAW.map(r => r.date))].sort().slice(-30);
+    const dailyRatios = dates.map(d => {
+      const rows = filterByTopSelection(RAW.filter(r => r.date === d));
+      const s = sumRows(rows);
+      return (s.cash + s.credit) > 0 ? (s.cash / (s.cash + s.credit)) * 100 : 0;
+    });
+    if (dailyRatios.length) {
+      stats = {
+        high: Math.max(...dailyRatios),
+        low: Math.min(...dailyRatios),
+        average: dailyRatios.reduce((a,b)=>a+b,0) / dailyRatios.length,
+        points: dailyRatios
+      };
+    }
+  } else if (metricKey) {
+    stats = thirtyDayStats(metricKey);
+  }
+  const backSparkPoints = sparkSvgPoints(stats.points, 130, 28);
+
+  return `
+    <div class="flip-outer" style="margin-bottom:0;">
+      <div class="flip-inner" data-flip style="min-height:90px;">
+        <div class="flip-face front" style="border-left:4px solid ${color};">
+          <p style="font-size:12px; color:var(--gray); margin:0 0 4px;">${label}</p>
+          <p class="flip-value" style="font-size:20px;">${value}</p>
+          <p class="flip-trend" style="font-size:11px; color:${badge.color};">${badge.text}</p>
+          <p class="flip-hint">Tap for history</p>
+        </div>
+        <div class="flip-face back" style="border-left:4px solid ${color};">
+          <p class="flip-back-title" style="font-size:11px;">${label} — 30 Days</p>
+          <svg viewBox="0 0 130 28" style="width:100%;height:28px;"><polyline points="${backSparkPoints}" fill="none" stroke="${color}" stroke-width="1.5"/></svg>
+          <p style="font-size:10px; margin:4px 0 0; color:var(--gray);">High ${fmtStat(stats.high, isPercent)} · Low ${fmtStat(stats.low, isPercent)}</p>
+        </div>
+      </div>
+    </div>`;
+}
+
+function attachFlipHandlers() {
+  document.querySelectorAll('[data-flip]').forEach(card => {
+    if (card._flipBound) return;
+    card._flipBound = true;
+    card.addEventListener('click', () => card.classList.toggle('flipped'));
+  });
+}
+
+function renderActivityAndFinancial() {
+  const { current, prior, incomplete } = periodRowsForViewMode();
+  const curFiltered = filterByTopSelection(current);
+  const priorFiltered = filterByTopSelection(prior);
+  const t = sumRows(curFiltered);
+  const p = sumRows(priorFiltered);
+  // Don't compute a delta at all if the branch coverage is incomplete — showing a
+  // percentage built from mismatched date coverage would be actively misleading.
+  const hasPrior = priorFiltered.length > 0 && !incomplete;
+
+  document.getElementById('activity-visits').innerHTML = activityCard({
+    icon: '👤', label: 'Visits', value: t.visits.toLocaleString(),
+    delta: hasPrior ? pctDelta(t.visits, p.visits) : null,
+    color: 'var(--green)', metricKey: 'visits', vertical: true
+  });
+
+  document.getElementById('activity-lab').innerHTML =
+    activityCard({ icon: '🧪', label: 'Laboratory Tests (Count)', value: t.lab_count.toLocaleString(), delta: hasPrior ? pctDelta(t.lab_count, p.lab_count) : null, color: 'var(--orange)', metricKey: 'lab_count' }) +
+    activityCard({ icon: '🧪', label: 'Laboratory Tests Amount (QAR)', value: Math.round(t.lab_amount).toLocaleString(), delta: hasPrior ? pctDelta(t.lab_amount, p.lab_amount) : null, color: 'var(--red)', metricKey: 'lab_amount' });
+
+  document.getElementById('activity-rad').innerHTML =
+    activityCard({ icon: '☢️', label: 'Radiology Procedures (Count)', value: t.rad_count.toLocaleString(), delta: hasPrior ? pctDelta(t.rad_count, p.rad_count) : null, color: 'var(--orange)', metricKey: 'rad_count' }) +
+    activityCard({ icon: '☢️', label: 'Radiology Procedures Amount (QAR)', value: Math.round(t.rad_amount).toLocaleString(), delta: hasPrior ? pctDelta(t.rad_amount, p.rad_amount) : null, color: 'var(--green)', metricKey: 'rad_amount' });
+
+  const cashRatio = (t.cash + t.credit) > 0 ? (t.cash / (t.cash + t.credit)) * 100 : 0;
+  const priorCashRatio = (p.cash + p.credit) > 0 ? (p.cash / (p.cash + p.credit)) * 100 : 0;
+
+  document.getElementById('financial-cards').innerHTML =
+    finCard({ label: 'Total Revenue (QAR)', value: Math.round(t.revenue).toLocaleString(), delta: hasPrior ? pctDelta(t.revenue, p.revenue) : null, color: 'var(--navy)', metricKey: 'revenue' }) +
+    finCard({ label: 'Cash Amount (QAR)', value: Math.round(t.cash).toLocaleString(), delta: hasPrior ? pctDelta(t.cash, p.cash) : null, color: 'var(--green)', metricKey: 'cash' }) +
+    finCard({ label: 'Credit Amount (QAR)', value: Math.round(t.credit).toLocaleString(), delta: hasPrior ? pctDelta(t.credit, p.credit) : null, color: 'var(--red)', metricKey: 'credit' }) +
+    finCard({ label: 'Cash Ratio', value: cashRatio.toFixed(1) + '%', delta: hasPrior ? (cashRatio - priorCashRatio) : null, color: 'var(--green)', isPercent: true, metricKey: 'cashratio' });
+
+  attachFlipHandlers();
+
+  // alert banner: simple threshold example — flag any selected branch down >25% vs prior
+  // (never fires on incomplete-coverage periods, since hasPrior is false in that case)
+  const banner = document.getElementById('alert-banner');
+  if (incomplete) {
+    banner.style.display = 'block';
+    banner.querySelector('p').innerHTML = `<strong>Incomplete Data:</strong> One or more selected branches are missing data for the most recent date(s) — comparisons are hidden until data is complete`;
+  } else if (hasPrior && p.revenue > 0) {
+    const change = pctDelta(t.revenue, p.revenue);
+    if (change !== null && change <= -25) {
+      banner.style.display = 'block';
+      banner.querySelector('p').innerHTML = `<strong>Alert:</strong> Revenue down ${Math.abs(change).toFixed(0)}% this period — outside normal range`;
+    } else {
+      banner.style.display = 'none';
+    }
+  } else {
+    banner.style.display = 'none';
+  }
+}
+
+function compareMetricValue(rowSum) {
+  if (compareMetric === 'revenue') return rowSum.revenue;
+  if (compareMetric === 'visits') return rowSum.visits;
+  if (compareMetric === 'cashratio') return (rowSum.cash + rowSum.credit) > 0 ? (rowSum.cash / (rowSum.cash + rowSum.credit)) * 100 : 0;
+  return 0;
+}
+function compareMetricFormat(v) {
+  if (compareMetric === 'cashratio') return v.toFixed(1) + '%';
+  return Math.round(v).toLocaleString();
+}
+
+function compareCurrentPriorRows() {
+  const dates = [...new Set(RAW.map(r => r.date))].sort();
+  if (!dates.length) return { current: [], prior: [], curLabel: '', priorLabel: '' };
+
+  if (comparePeriod === 'daily') {
+    const last = dates[dates.length - 1];
+    const idx = dates.indexOf(last);
+    const before = idx > 0 ? dates[idx - 1] : null;
+    return {
+      current: RAW.filter(r => r.date === last),
+      prior: before ? RAW.filter(r => r.date === before) : [],
+      curLabel: 'Today (QAR)', priorLabel: 'Yesterday (QAR)'
+    };
+  }
+  if (comparePeriod === 'weekly') {
+    const last = dates[dates.length - 1];
+    const curWeek = isoWeekKey(last);
+    const curStart = new Date(curWeek + 'T00:00:00');
+    const priorStart = new Date(curStart); priorStart.setDate(curStart.getDate() - 7);
+    const priorWeek = priorStart.toISOString().slice(0, 10);
+    return {
+      current: RAW.filter(r => isoWeekKey(r.date) === curWeek),
+      prior: RAW.filter(r => isoWeekKey(r.date) === priorWeek),
+      curLabel: 'This Week (QAR)', priorLabel: 'Last Week (QAR)'
+    };
+  }
+  // monthly
+  const y = monthCursor.year, m = monthCursor.month;
+  const curMonth = `${y}-${String(m).padStart(2,'0')}`;
+  const priorM = m === 1 ? 12 : m - 1;
+  const priorY = m === 1 ? y - 1 : y;
+  const priorMonth = `${priorY}-${String(priorM).padStart(2,'0')}`;
+  document.getElementById('month-label').textContent = monthName(m) + ' ' + y;
+  return {
+    current: RAW.filter(r => monthKey(r.date) === curMonth),
+    prior: RAW.filter(r => monthKey(r.date) === priorMonth),
+    curLabel: monthName(m) + ' ' + y + ' (QAR)',
+    priorLabel: monthName(priorM) + ' ' + priorY + ' (QAR)'
+  };
+}
+
+function renderTrendAndRanking() {
+  if (!RAW.length) return;
+  const { current, prior, curLabel, priorLabel } = compareCurrentPriorRows();
+  document.getElementById('th-current').textContent = curLabel;
+  document.getElementById('th-prior').textContent = priorLabel;
+
+  const allBranches = [...new Set(RAW.map(r => r.branch))];
+  const dates = [...new Set(RAW.map(r => r.date))].sort();
+  const expectedRange = dates.length ? `${dates[0]} to ${dates[dates.length-1]}` : '';
+
+  const rankRows = allBranches.map(b => {
+    const curSum = sumRows(current.filter(r => r.branch === b));
+    const priorSum = sumRows(prior.filter(r => r.branch === b));
+    const curVal = compareMetricValue(curSum);
+    const priorVal = compareMetricValue(priorSum);
+    const delta = priorVal !== 0 ? ((curVal - priorVal) / priorVal) * 100 : null;
+    const branchDates = [...new Set(RAW.filter(r => r.branch === b).map(r => r.date))].sort();
+    const incomplete = branchDates.length && dates.length && (branchDates[branchDates.length-1] < dates[dates.length-1]);
+    return { branch: b, curVal, priorVal, delta, incomplete };
+  }).sort((a, b) => b.curVal - a.curVal);
+
+  const tbody = document.getElementById('ranking-body');
+  tbody.innerHTML = '';
+  let anyIncomplete = false;
+  rankRows.forEach((row, i) => {
+    const color = colorFor(row.branch);
+    const selected = selectedCompareBranches.has(row.branch);
+    const tr = document.createElement('tr');
+    tr.className = 'rank-row';
+    if (selected) {
+      tr.style.background = color + '22';
+      tr.style.borderLeft = `3px solid ${color}`;
+    }
+    const deltaText = row.delta === null ? '—' : ((row.delta >= 0 ? '+' : '') + row.delta.toFixed(0) + '%');
+    const deltaColor = row.delta === null ? 'var(--gray)' : (row.delta >= 0 ? 'var(--green-dark)' : 'var(--red-dark)');
+    if (row.incomplete) anyIncomplete = true;
+    tr.innerHTML = `
+      <td style="font-weight:700; ${selected ? `color:${color};` : ''}">${selected ? '✓ ' : ''}${i+1}</td>
+      <td style="font-weight:${selected?600:400}; ${selected ? `color:${color};` : ''}">${row.branch}</td>
+      <td class="r" style="font-weight:600; ${selected ? `color:${color};` : ''}">${compareMetricFormat(row.curVal)}${row.incomplete ? ' <span style="color:var(--orange-dark);">⚠</span>' : ''}<span class="ranking-mobile-delta" style="color:${deltaColor};">${deltaText} prior</span></td>
+      <td class="r" style="color:var(--gray);">${compareMetricFormat(row.priorVal)}</td>
+      <td class="r" style="color:${deltaColor}; font-weight:600;">${deltaText}</td>
+    `;
+    tr.addEventListener('click', () => {
+      if (selectedCompareBranches.has(row.branch)) selectedCompareBranches.delete(row.branch);
+      else selectedCompareBranches.add(row.branch);
+      renderTrendAndRanking();
+    });
+    tbody.appendChild(tr);
+  });
+
+  const warnEl = document.getElementById('ranking-warning');
+  if (anyIncomplete) {
+    warnEl.style.display = 'block';
+    warnEl.textContent = '⚠ One or more branches are missing data in the period shown — totals may be understated';
+  } else {
+    warnEl.style.display = 'none';
+  }
+
+  renderTrendChart();
+}
+
+function renderTrendChart() {
+  let activeBranches = [...selectedCompareBranches];
+  const allBranchesList = [...new Set(RAW.map(r => r.branch))];
+  if (activeBranches.length === 0) { activeBranches = allBranchesList; } // nothing explicitly selected = show all, but still per-branch
+
+  const dates = [...new Set(RAW.map(r => r.date))].sort().slice(-7);
+  const labels = dates.map(d => fmtDate(d));
+
+  document.getElementById('trend-legend').innerHTML = activeBranches.map(b =>
+    `<span style="font-size:10px; color:var(--gray); display:flex; align-items:center; gap:4px;"><span style="width:8px;height:8px;border-radius:2px;background:${colorFor(b)};display:inline-block;"></span>${b}</span>`
+  ).join('');
+
+  let datasets = activeBranches.map(b => {
+    const data = dates.map(d => sumRows(RAW.filter(r => r.date === d && r.branch === b)).revenue);
+    return { data, borderColor: colorFor(b), backgroundColor: 'transparent', fill: false, tension: 0.3, pointRadius: 3, borderWidth: 2 };
+  });
+
+  document.getElementById('trend-title').textContent = activeBranches.length === allBranchesList.length
+    ? 'Revenue Trend — All Branches'
+    : 'Revenue Trend — ' + activeBranches.join(', ');
+
+  const totalRevenue = dates.reduce((sum, d) => sum + sumRows(RAW.filter(r => r.date === d && activeBranches.includes(r.branch))).revenue, 0);
+  document.getElementById('trend-total').textContent = Math.round(totalRevenue).toLocaleString() + ' QAR';
+
+  const relevantRows = RAW.filter(r => activeBranches.includes(r.branch));
+  const t = sumRows(relevantRows.filter(r => dates.includes(r.date)));
+  const ratio = (t.cash + t.credit) > 0 ? (t.cash / (t.cash + t.credit)) : 0;
+  updateCashCreditUI(t.cash, t.credit, ratio);
+
+  if (typeof Chart === 'undefined') return;
+  if (typeof ChartDataLabels !== 'undefined' && !Chart._datalabelsRegistered) {
+    Chart.register(ChartDataLabels);
+    Chart._datalabelsRegistered = true;
+  }
+
+  if (trendChart) { trendChart.destroy(); trendChart = null; }
+  const ctx = document.getElementById('trend-chart').getContext('2d');
+
+  // Alternate label anchor/align per dataset index so labels on different lines
+  // don't sit directly on top of each other when lines are close in value.
+  const anchorCycle = ['end', 'start', 'end', 'start'];
+  const alignCycle = ['top', 'bottom', 'top', 'bottom'];
+  datasets.forEach((ds, i) => {
+    ds.datalabels = {
+      display: true,
+      color: ds.borderColor,
+      font: { size: 9, weight: '700' },
+      anchor: anchorCycle[i % anchorCycle.length],
+      align: alignCycle[i % alignCycle.length],
+      offset: 4,
+      formatter: (value) => (value / 1000).toFixed(1) + 'k'
+    };
+  });
+
+  trendChart = new Chart(ctx, {
+    type: 'line',
+    data: { labels, datasets },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      layout: { padding: { top: 20, bottom: 20 } },
+      plugins: {
+        legend: { display: false },
+        tooltip: { callbacks: { label: c => 'QAR ' + Math.round(c.raw).toLocaleString() } }
+      },
+      scales: {
+        x: { ticks: { maxTicksLimit: 7, font: { size: 10 } }, grid: { display: false } },
+        y: { ticks: { font: { size: 10 }, callback: v => (v/1000) + 'k' }, grid: { color: 'rgba(128,128,128,0.1)' } }
+      }
+    }
+  });
+}
+
+function updateCashCreditUI(cash, credit, ratio) {
+  const pct = Math.round(ratio * 100);
+  const gradient = `conic-gradient(#5BA3F0 0% ${pct}%, #F0875A ${pct}% 100%)`;
+  document.getElementById('cc-ring-small').style.background = gradient;
+  document.getElementById('cc-ring-small').style.boxShadow = 'inset -3px -3px 6px rgba(0,0,0,0.25), inset 3px 3px 6px rgba(255,255,255,0.3), 0 3px 5px rgba(0,0,0,0.2)';
+  document.getElementById('cc-pct-small').textContent = pct + '%';
+  document.getElementById('cc-cash-small').innerHTML = 'Cash QAR&nbsp;' + (cash/1000).toFixed(1) + 'k';
+  document.getElementById('cc-credit-small').innerHTML = 'Credit QAR&nbsp;' + (credit/1000).toFixed(1) + 'k';
+
+  document.getElementById('cc-ring-large').style.background = gradient;
+  document.getElementById('cc-ring-large').style.boxShadow = 'inset -8px -8px 16px rgba(0,0,0,0.3), inset 8px 8px 16px rgba(255,255,255,0.35), 0 6px 12px rgba(0,0,0,0.25)';
+  document.getElementById('cc-pct-large').textContent = pct + '%';
+  document.getElementById('cc-cash-large').textContent = 'QAR ' + Math.round(cash).toLocaleString();
+  document.getElementById('cc-credit-large').textContent = 'QAR ' + Math.round(credit).toLocaleString();
+}
+
+document.getElementById('cc-box-small').addEventListener('click', () => {
+  document.getElementById('cc-modal-overlay').style.display = 'flex';
+});
+document.getElementById('cc-modal-close').addEventListener('click', () => {
+  document.getElementById('cc-modal-overlay').style.display = 'none';
+});
+document.getElementById('cc-modal-overlay').addEventListener('click', (e) => {
+  if (e.target.id === 'cc-modal-overlay') document.getElementById('cc-modal-overlay').style.display = 'none';
+});
+
+function renderAll() {
+  renderActivityAndFinancial();
+  renderTrendAndRanking();
+}
+
+ensureChartLoaded(loadData);
+</script>
+
+</body>
+</html>
